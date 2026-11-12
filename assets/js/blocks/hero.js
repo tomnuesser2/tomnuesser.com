@@ -43,7 +43,7 @@ export default {
     { let k = 0; lineEls.forEach((r) => { splitChars(r, k); k += r.textContent.length; }); }
     const el = h('section', { class: 'hero', id: p.id || 'top' },          // #top = Ziel von „videography“ im Menü
       h('div', { class: 'hero__cards' }, cards),
-      h('h1', { class: `hero__roles is-${p.titleSize}` }, lineEls, h('span', { class: 'sr-only' }, ' – Tom Nüßer, Videograf & digitaler Künstler in Flensburg')),   // für Google & Screenreader
+      h('h1', { class: `hero__roles is-${p.titleSize}` }, lineEls, h('span', { class: 'sr-only' }, ' – tomnuesser, Videograf & digitaler Künstler in Flensburg')),   // für Google & Screenreader
       p.subtitle ? h('p', { class: `hero__sub is-${p.subSize}` }, p.subtitle) : null,
       p.text ? h('p', { class: 'hero__text' }, p.text) : null,
       h('a', { class: 'hero__cue', href: 'home#work', 'data-link': '' }, p.cue || 'scroll', h('i', { 'aria-hidden': 'true' }, '↓')));

@@ -187,8 +187,8 @@ async function loadPage(slug) {
 
 // ---------- SEO: Titel, Beschreibung, Vorschaubild, Canonical je Seite ----------
 const SEO = {
-  de: { home: 'Tom Nüßer – Videograf & digitaler Künstler in Flensburg', desc: 'Tom Nüßer – Videograf & digitaler Künstler aus Flensburg. Eventvideos, Aftermovies, Social-Media-Reels, Live-Sessions, Design und Websites für Unternehmen, Vereine und Künstler in Flensburg und Schleswig-Holstein.', suffix: 'Videograf Flensburg' },
-  en: { home: 'Tom Nüßer – videographer & digital artist in Flensburg, Germany', desc: 'Tom Nüßer – videographer & digital artist based in Flensburg, Germany. Event films, aftermovies, social media reels, live sessions, design and websites.', suffix: 'videographer Flensburg' },
+  de: { home: 'tomnuesser – Videograf & digitaler Künstler in Flensburg', desc: 'Tom Nüßer – Videograf & digitaler Künstler aus Flensburg. Eventvideos, Aftermovies, Social-Media-Reels, Live-Sessions, Design und Websites für Unternehmen, Vereine und Künstler in Flensburg und Schleswig-Holstein.', suffix: 'Videograf Flensburg' },
+  en: { home: 'tomnuesser – videographer & digital artist in Flensburg, Germany', desc: 'Tom Nüßer – videographer & digital artist based in Flensburg, Germany. Event films, aftermovies, social media reels, live sessions, design and websites.', suffix: 'videographer Flensburg' },
 };
 const SITE_URL = 'https://tomnuesser.com/';
 const metaTag = (attr, key, val) => { let m = document.head.querySelector(`meta[${attr}="${key}"]`); if (!m) { m = document.createElement('meta'); m.setAttribute(attr, key); document.head.append(m); } m.setAttribute('content', val); };
@@ -200,7 +200,7 @@ function pageDesc(page) {
 }
 function setMeta(title, page, slug) {
   const L = SEO[getLang()] || SEO.de, home = !slug || slug === 'home';
-  document.title = home || !title || title === state.site.title ? L.home : `${title} – Tom Nüßer, ${L.suffix}`;
+  document.title = home || !title || title === state.site.title ? L.home : `${title} – tomnuesser, ${L.suffix}`;
   const pr = slug && state.index && state.index.projects && state.index.projects[slug];
   const desc = (!home && ((pr && pr.summary && pr.summary.length > 40 && pr.summary) || pageDesc(page))) || L.desc;
   const url = SITE_URL + (home ? '' : slug), img = pr && pr.image ? SITE_URL + pr.image : SITE_URL + 'assets/icons/icon-512.png';
@@ -209,12 +209,12 @@ function setMeta(title, page, slug) {
 }
 // Alt-Texte für Bilder ohne Beschreibung (Google-Bildersuche & Barrierefreiheit): Projekt-/Bildtitel, sonst Seitentitel + Ort
 function fillAlts(root) {
-  const L = SEO[getLang()] || SEO.de, base = (document.title.split(' – ')[0] || 'Tom Nüßer');
+  const L = SEO[getLang()] || SEO.de, base = (document.title.split(' – ')[0] || 'tomnuesser');
   root.querySelectorAll('img').forEach((im) => {
     if (im.hasAttribute('alt') && im.getAttribute('alt').trim()) return;
     const tile = im.closest('.cc__tile'); if (tile && tile.previousElementSibling) { im.setAttribute('alt', ''); return; }   // Karussell: nur der erste Streifen je Karte beschreibt das Bild
     let lab = im.closest('[aria-label]')?.getAttribute('aria-label') || im.closest('figure')?.querySelector('figcaption')?.textContent || ''; if (/^\s*(bild|image|foto)?\s*\d+\s*$/i.test(lab) || lab.trim().length < 3) lab = '';   // „1“, „Bild 2“ … sind keine Beschreibung
-    im.setAttribute('alt', `${(lab || base).trim()} – Tom Nüßer, ${L.suffix}`);
+    im.setAttribute('alt', `${(lab || base).trim()} – tomnuesser, ${L.suffix}`);
   });
 }
 { let altQ = 0; new MutationObserver(() => { clearTimeout(altQ); altQ = setTimeout(() => { const m = document.querySelector('main'); if (m) fillAlts(m); }, 400); }).observe(document.documentElement, { childList: true, subtree: true }); }
