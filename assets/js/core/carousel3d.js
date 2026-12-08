@@ -80,6 +80,31 @@ export function carousel3d(root, items, o = {}) {
   };
 
   const nearest = (a) => Math.round(a / step) * step;
+  // Auslaufen auf eine Karte – IMMER in Bewegungsrichtung, nie gegen den Schwung.
+  // v = aktuelle Geschwindigkeit (°/s), hint = Richtung, falls v = 0 (z. B. Finger vor dem Loslassen angehalten).
+  // Kubische Hermite-Kurve mit Startgeschwindigkeit v und T ∈ [1.5·D/v, 3·D/v] → Tempo fällt von Anfang an
+  // gleichmäßig ab (kein Nachbeschleunigen, kein Zurückfedern, kein Sprung im Tempo).
+  const settle = (v, hint, now) => {
+    S.target = null;
+    const a = S.angle, dir = Math.abs(v) > 1 ? Math.sign(v) : Math.sign(hint || 0);
+    let a1, v0 = v;
+    if (!dir) { a1 = nearest(a); v0 = 0; }
+    else if (Math.abs(v) <= 1) {
+      // Aus dem Stand: zur Karte in Zugrichtung, außer man ist praktisch noch auf der vorigen (< 4 %)
+      a1 = dir > 0 ? Math.ceil((a - step * .04) / step) * step : Math.floor((a + step * .04) / step) * step; v0 = 0;
+    } else {
+      const proj = a + v * (.26 + O.momentum * .34);
+      a1 = dir > 0 ? Math.ceil((proj - step * .15) / step) * step : Math.floor((proj + step * .15) / step) * step;
+      while (dir * (a1 - a) < 0) a1 += dir * step;                                         // niemals hinter die aktuelle Position
+      for (let k = 0; k < 4 && 3 * Math.abs(a1 - a) / Math.abs(v) < .42; k++) a1 += dir * step; // zu nah für das Tempo → eine Karte weiter
+    }
+    const D = a1 - a; let T;
+    if (Math.abs(D) < .02 && !v0) { S.angle = a1; S.vel = 0; S.glide = null; return 0; }
+    if (!v0) T = clamp(.42 + Math.abs(D) / step * .5, .42, .9);
+    else { const sp = Math.abs(v0), d = Math.abs(D); T = Math.max(1.5 * d / sp, Math.min(3 * d / sp, 1.8)); T = clamp(T, .3, 4); if (d < .02) T = .3; }
+    S.glide = { a0: a, a1, v0: v0 / 1000, T: T * 1000, t0: now };
+    return T;
+  };
   const introMod = (el, base) => {
     if (!S.intro) return 0;
     const reach = Math.abs(wrap(base + S.angle)), p = easeQuint(clamp((el - (reach / 180) * 480) / 900, 0, 1));
@@ -87,12 +112,13 @@ export function carousel3d(root, items, o = {}) {
   };
   const advance = (dt, now) => {
     if (!S.introDone) { if (!S.intro) { if (!O.intro || O.reduced) S.introDone = true; else S.intro = { start: now }; } if (S.intro && now - S.intro.start >= 1400) { S.intro = null; S.introDone = true; } }
-    const paused = S.paused || S.hover || S.drag || now < S.hold;
+    const paused = S.paused || S.hover || S.drag || !!S.press || S.wheeling || now < S.hold;
     const cruise = !O.reduced && !paused && !S.intro ? O.speed * S.dir : 0;
-    let busy = !!S.intro || S.drag;
+    let busy = !!S.intro || S.drag || S.wheeling;
     S.sv += (Math.abs(S.vel) - S.sv) * (1 - Math.exp(-dt / .2)); if (S.sv > .5) busy = true;
-    if (S.drag || S.intro) S.vel = S.drag ? S.vel : 0;
+    if (S.drag || S.wheeling || S.intro) S.vel = S.intro ? 0 : S.vel;
     if (S.intro && O.swerve) { const k = clamp((now - S.intro.start) / 1250, 0, 1); S.angle = O.swerve * 330 * Math.pow(1 - k, 3); } // Einflug: dreht aus einer Richtung herein und bremst sanft ab
+    else if (S.drag || S.wheeling) { /* Position kommt allein vom Finger/Trackpad */ }
     else if (S.glide) {
       // Loslassen → EINE weiche Bewegung, die mit genau der Wischgeschwindigkeit startet und exakt auf der Karte endet
       // (kubische Hermite-Kurve: Startgeschwindigkeit = Wischtempo, Endgeschwindigkeit = 0, kein Zurückspringen)
@@ -110,8 +136,8 @@ export function carousel3d(root, items, o = {}) {
     } else {
       const tau = .22 + O.momentum * 1.9;
       S.vel += (cruise - S.vel) * (1 - Math.exp(-dt / tau)); S.angle += S.vel * dt;
-      if (cruise === 0 && Math.abs(S.vel) < SETTLE) S.target = nearest(S.angle);
-      busy = busy || cruise !== 0 || Math.abs(S.vel) > .01 || S.target !== null;
+      if (cruise === 0 && Math.abs(S.vel) < SETTLE && !S.press) settle(S.vel, S.dir, now);
+      busy = busy || cruise !== 0 || Math.abs(S.vel) > .01 || S.target !== null || !!S.glide;
     }
     if (now < S.hold) busy = true;
     const e = 1 - Math.exp(-dt / .35), ay = S.pointer.in ? S.pointer.x * O.parallax * 9 : 0, ap = S.pointer.in ? -S.pointer.y * O.parallax * 6 : 0;
@@ -147,7 +173,7 @@ export function carousel3d(root, items, o = {}) {
 
   // ---- Bedienung: Ziehen, Tippen, Trackpad seitwärts, Tastatur ----
   const perPx = () => (root.clientWidth > 700 ? 2.3 : 1.6) * 180 / (Math.PI * radius * S.fit);
-  const down = (e) => { S.suppress = false; if (e.button !== 0) return; if (S.glide) { S.glide = null; S.vel = 0; } S.press = { id: e.pointerId, x: e.clientX, y: e.clientY, angle: S.angle, moved: false, origin: 0, samples: [{ t: performance.now(), a: S.angle }] }; };
+  const down = (e) => { S.suppress = false; if (e.button !== 0) return; S.glide = null; S.target = null; S.vel = 0; S.press = { id: e.pointerId, x: e.clientX, y: e.clientY, angle: S.angle, moved: false, origin: 0, samples: [{ t: performance.now(), a: S.angle }] }; };
   const move = (e) => {
     if (e.pointerType === 'mouse') { S.pointer.in = true; const r = root.getBoundingClientRect(); S.pointer.x = clamp((e.clientX - r.left) / r.width * 2 - 1, -1, 1); S.pointer.y = clamp((e.clientY - r.top) / r.height * 2 - 1, -1, 1); }
     const p = S.press; if (!p || p.id !== e.pointerId) { wake(); return; }
@@ -155,9 +181,9 @@ export function carousel3d(root, items, o = {}) {
     // Maus/Stift: überwiegend senkrechtes Ziehen scrollt die SEITE (auf Touch macht das der Browser selbst) – gedrückt halten blockiert das Scrollen nie
     if (!p.moved && e.pointerType !== 'touch' && (p.vs || (Math.abs(cross) > DRAG * 2 && Math.abs(cross) > Math.abs(d) * 1.2))) { window.scrollBy(0, (p.ly ?? p.y) - e.clientY); p.ly = e.clientY; p.vs = true; S.suppress = true; return; }
     if (!p.moved) {
-      if (Math.abs(d) < DRAG) return;
+      if (Math.abs(d) < DRAG || S.intro) return;
       if (Math.abs(cross) > Math.abs(d) * 1.2 && e.pointerType !== 'mouse') { S.press = null; return; }
-      p.moved = true; p.origin = d; S.drag = true; S.target = null; S.vel = 0; root.classList.add('is-dragging');
+      p.moved = true; p.origin = d; p.angle = S.angle; p.samples = [{ t: performance.now(), a: S.angle }]; S.drag = true; S.glide = null; S.target = null; S.vel = 0; root.classList.add('is-dragging');
       try { root.setPointerCapture(e.pointerId); } catch { /* egal */ }
     }
     S.angle = p.angle + (d - p.origin) * perPx();
@@ -166,25 +192,16 @@ export function carousel3d(root, items, o = {}) {
     wake();
   };
   const up = (e) => {
-    const p = S.press; if (!p || p.id !== e.pointerId) return; S.press = null; if (!p.moved) return;
+    const p = S.press; if (!p || p.id !== e.pointerId) return; S.press = null; if (!p.moved) { wake(); return; }
     S.drag = false; root.classList.remove('is-dragging'); S.suppress = true;
     const now = performance.now();
     // Tempo nur aus den letzten ~80 ms – und wer vor dem Loslassen angehalten hat, bekommt exakt 0 (bleibt da stehen, wo er hält)
     const rec = p.samples.filter(q => now - q.t <= 80), l = p.samples[p.samples.length - 1];
     let v = 0;
     if (now - l.t < 60 && rec.length >= 2) { const f = rec[0], r = rec[rec.length - 1], span = (r.t - f.t) / 1000; v = span > .008 ? clamp((r.a - f.a) / span, -2600, 2600) : 0; }
-    if (Math.abs(v) < 30) v = 0;
+    if (Math.abs(v) < 20) v = 0;
     if (Math.abs(v) > 60) S.dir = Math.sign(v);
-    // Wo würde der Schwung von allein auslaufen? Darauf die nächste Karte – und genau dort weich hinfahren
-    const tau = .26 + O.momentum * .34;
-    let a1 = nearest(S.angle + v * tau), D = a1 - S.angle;
-    // Schneller Wisch, aber die Karte liegt zu nah: eine Karte weiter in Wischrichtung (sonst müsste es abrupt bremsen)
-    for (let k = 0; k < 4 && v && Math.sign(D) === Math.sign(v) && 3 * Math.abs(D) / Math.abs(v) < .42; k++) { a1 += Math.sign(v) * step; D = a1 - S.angle; }
-    let v0 = v, T;
-    if (!v || Math.sign(D) !== Math.sign(v)) { v0 = 0; T = clamp(.38 + Math.abs(D) / step * .45, .38, .75); }   // aus dem Stand: kurzes, weiches Einrasten
-    else T = clamp(3 * D / v, .42, 1.8);                                                                    // mit Schwung: Kurve übernimmt das Wischtempo
-    if (Math.abs(D) < .01 && !v) { S.angle = a1; S.vel = 0; S.glide = null; }
-    else { S.target = null; S.glide = { a0: S.angle, a1, v0, T: T * 1000, t0: now }; S.glide.v0 = v0 / 1000; }
+    const T = settle(v, S.angle - p.angle, now);
     S.hold = now + T * 1000 + 3200; wake();
   };
   const focus = (i) => { S.glide = null; let t = -i * step; t += 360 * Math.round((S.angle - t) / 360); S.target = t; S.hold = performance.now() + 2800; wake(); };
@@ -196,8 +213,17 @@ export function carousel3d(root, items, o = {}) {
   };
   const wheel = (e) => {
     const d = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : 0; if (!d) return; e.preventDefault();
-    S.target = null; S.glide = null; S.angle -= d * perPx(); S.vel = -d * perPx() * 30; S.hold = performance.now() + 1600;
-    clearTimeout(S.wheelT); S.wheelT = setTimeout(() => { S.target = nearest(S.angle + S.vel * .12); wake(); }, 140); wake();
+    const now = performance.now();
+    if (!S.wheeling) { S.wheeling = true; S.ws = []; S.target = null; S.glide = null; S.vel = 0; }
+    S.angle -= d * perPx(); S.ws.push({ t: now, a: S.angle }); while (S.ws.length > 2 && now - S.ws[0].t > 100) S.ws.shift();
+    { const f = S.ws[0], sp = (now - f.t) / 1000; S.vel = sp > .02 ? (S.angle - f.a) / sp : S.vel; }
+    S.hold = now + 1600;
+    clearTimeout(S.wheelT); S.wheelT = setTimeout(() => {
+      S.wheeling = false; const t = performance.now(), last = S.ws[S.ws.length - 1];
+      // Trackpad läuft selbst aus (Momentum-Events) → beim Verstummen nur noch sanft auf die Karte in Richtung der letzten Bewegung
+      const v = t - last.t < 160 ? clamp(S.vel * .5, -600, 600) : 0;
+      const T = settle(v, S.vel, t); S.hold = t + T * 1000 + 2400; wake();
+    }, 120); wake();
   };
   const enter = (e) => { if (e.pointerType === 'mouse') { S.hover = true; wake(); } };
   const leave = (e) => { if (e.pointerType === 'mouse') { S.hover = false; S.pointer.in = false; } wake(); };
